@@ -1,0 +1,774 @@
+---
+title: "Reproducible Topic-Modelling Tutorial with Japanese Text"
+output:
+  html_document:
+    toc: true
+    toc_float: true
+    number_sections: true
+    code_folding: show
+---
+
+# Purpose
+
+This tutorial provides the documentation, sample data, executable R code, and annotated outputs needed to follow the topic-modelling workflow described in the paper.
+
+The paper used titles and abstracts retrieved from J-STAGE. Those records are not redistributed because permission to republish the extracted text has not been established. This tutorial instead supplies a fully synthetic dataset with the same seven-column structure as the research data and recurring Japanese themes that allow every stage of the workflow to run. Its records, diagnostics, topics, and prevalence estimates are illustrations—not a numerical replication of the paper.
+
+# Roadmap
+
+The tutorial implements Step 2 of the three-step approach in the paper (computational review of non-English literature). Step 1 (the English-language scoping review) and Step 3 (synthesis) are not covered here. Within Step 2, the workflow has six steps:
+
+| Step | What happens | Where in this tutorial | Related part of the paper |
+|---|---|---|---|
+| 1. Assemble the corpus | Collect titles and abstracts from a language-specific database and check the file | About the data; Load and validate the tutorial data; Select complete Japanese text | Step 2 (searching language-specific databases); *Overview of the Approach* |
+| 2. Prepare the text | Split text into words (tokens), remove uninformative ones, and build the document-feature matrix | Preprocess Japanese text | Step 2 (pre-processing and tokenisation) |
+| 3. Choose the number of topics (K) | Fit models with different values of K and compare diagnostics | Examine the number of topics | *Topic Number Selection* |
+| 4. Fit the model | Fit a structural topic model (STM) with the chosen K | Fit the selected model | Step 2 (implementing topic modelling) |
+| 5. Extract the model outputs | Frequent words, exclusive (FREX) words, exemplar documents, and prevalence for each topic | Summarize and interpret topics | *Model Outputs and Topic Interpretation* |
+| 6. Interpret and translate | The researcher reads the outputs and labels the topics; only these compact outputs, not the full corpus, need translating | Add English translations; Create the annotated output table | *Model Outputs and Topic Interpretation* |
+
+The code produces the evidence on which topic labels are based (word lists, exemplar documents, and prevalence). The labels themselves are written by the researcher.
+
+# Glossary
+
+| Term | Plain-language meaning |
+|---|---|
+| Token, tokenisation | A token is a unit of text treated as one word. Tokenisation splits text into tokens. Japanese is written without spaces between words, so a morphological analyser (MeCab) is used to find word boundaries. |
+| Stopword | A very common function word (for example, a grammatical particle) that is removed because it says little about content. |
+| Document-feature matrix (DFM) | A table with one row per document and one column per word ("feature"). Each cell counts how often that word occurs in that document. Topic models work from these counts. |
+| Topic | A group of words that tend to occur together across documents. The model finds topics; the researcher interprets and labels them. |
+| K | The number of topics. The researcher chooses it before fitting the final model. |
+| Held-out split | A procedure in which a random portion of the words is hidden while a model is fitted and then used to test how well the model predicts them. `searchK()` uses it, and `heldout.seed` determines which words are hidden. |
+| Diagnostics | Measures used to compare values of K: variational lower bound (`lbound`; overall model fit), exclusivity (`exclus`; uniqueness of words to a topic), residuals (`residual`; dispersion of errors), and semantic coherence (`semcoh`; co-occurrence among a topic's high-probability words). |
+| Frequent words | The words with the highest probability within a topic. |
+| FREX words | Words that are both frequent within a topic and comparatively exclusive to it. They are usually more distinctive than frequent words alone. |
+| Exemplar | One of the documents most strongly associated with a topic. Reading exemplars checks a label against real text. |
+| Topic prevalence | Each document is modelled as a mixture of topics (for example, 70% topic 2 and 30% topic 5) rather than being assigned to a single topic. A topic's prevalence is its average share across all documents, expressed as a percentage. |
+| Seed | A starting value for the computer's pseudo-random number generator. Reporting it makes steps that involve chance repeatable. |
+
+# Before you run the code
+
+The tutorial folder contains this R Markdown file, the three files in `data/`, an `renv.lock` file recording the package versions, and a `README.md` with installation details.
+
+1. Open the project folder in R or RStudio and run `renv::restore()` once to install the package versions recorded in `renv.lock`.
+2. Installing RcppMeCab (the Japanese tokeniser) can be difficult on some systems. See `README.md`. If it is not available, the tutorial automatically falls back to the saved tokens in `data/sample_tokens.rds`, so you can follow every later step without it.
+3. Knit the file, or run `rmarkdown::render("topic_modelling_tutorial.Rmd")` from the R console.
+
+Three optional settings can be changed by setting an environment variable in the same R session before rendering, for example `Sys.setenv(RUN_STABILITY_CHECK = "false")`.
+
+| Environment variable | Default | Effect |
+|---|---|---|
+| `USE_SAVED_TOKENS` | `false` | Set to `true` to use the saved tokens even if RcppMeCab is installed. |
+| `RUN_STABILITY_CHECK` | `true` | Set to `false` to skip the optional check across held-out splits (see *Examine the number of topics*). |
+| `RUN_GOOGLE_TRANSLATE` | `false` | Set to `true` to rerun machine translation of the topic summaries instead of using the saved translations. |
+
+**Expected runtime.** The most time-consuming step is choosing K. A single call to `searchK()` fits 18 models (K = 3 to 20). The optional stability check repeats this across ten held-out splits, which is 180 model fits in total; setting `RUN_STABILITY_CHECK` to `false` skips the 162 additional fits. In a validation run on an Apple M5 MacBook Air with 16 GB memory, rendering took approximately 6 seconds without the stability check and 37 seconds with it. Runtime will vary by computer, and the tutorial reports the elapsed time of the diagnostic steps on the reader's machine.
+
+# About the data
+
+## How the synthetic dataset was created
+
+The synthetic CSV contains 105 entirely fictional records: 15 examples in each of seven thematic families—breathing and attention, school and learning, work and rest, sleep and daily life, practitioner wellbeing, exercise and concentration, and digital practice. These themes were chosen to give the tutorial several recognizable but distinct patterns of Japanese words. They do not reproduce the topics or their relative prevalence in the protected J-STAGE corpus.
+
+Each record was populated from a Japanese-language template. For each thematic family, the template supplied a setting, a practice, and an outcome—for example, a community course, attention to breathing, and sustained attention. The code then systematically varied fictional details such as participant numbers, programme duration, publication year, volume and issue, author names, and DOI-shaped identifiers. Fifteen variations of each template produced the 105 rows. No title, abstract, author, or DOI was copied, translated, or paraphrased from an actual article.
+
+The seven families are deliberately balanced and use recurring family-specific vocabulary. The model is not given the family labels, but that vocabulary creates a known seven-part structure that it can attempt to recover. K = 7 is therefore used later as the teaching model because it corresponds to how these demonstration data were generated and is broadly consistent with the diagnostic pattern.  When the underlying structure is unknown, candidate values of K must be compared using diagnostics and interpretability.
+
+## Accessing comparable source data
+
+The paper's corpus originated from separate Japanese-language J-STAGE advanced searches of article titles and abstracts for `マインドフル`, with 100 results displayed per page, on 15 May 2025. To construct a contemporary corpus, repeat both searches, record the retrieval date, assemble the seven fields used below, remove records without a DOI, deduplicate by DOI, and document language and completeness decisions. Because J-STAGE is a live database, a later search is not expected to reproduce the paper's numerical results exactly.
+
+Readers should use an access method permitted by J-STAGE. Consult the current [J-STAGE terms of use](https://www.jstage.jst.go.jp/static/pages/TermsAndPolicies/ForIndividuals/-char/en), [FAQ](https://www.jstage.jst.go.jp/static/pages/FAQs/TAB3/-char/en), and [service information](https://www.jstage.jst.go.jp/static/pages/JstageServices/TAB3/-char/en).
+
+# Setup and environment check
+
+This block loads the packages, reads the optional settings described above, and checks whether RcppMeCab is installed and using its Japanese dictionary (by tokenising `研究参加調査` into `研究`, `参加`, and `調査`). If it is not, the tutorial switches to the saved tokens in `data/`, so the later steps are unchanged. The status table at the end of the block shows which route is active. RcppMeCab and polyglotr are not attached with `library()`; they are called with `package::function()` only when needed.
+
+```{r setup, message=FALSE, warning=FALSE}
+knitr::opts_chunk$set(
+  echo = TRUE,
+  message = FALSE,
+  warning = FALSE
+)
+
+library(dplyr)
+library(ggplot2)
+library(ggpubr)
+library(gt)
+library(knitr)
+library(purrr)
+library(quanteda)
+library(stm)
+library(stopwords)
+library(stringr)
+library(tibble)
+library(tidyr)
+
+# Read an on/off setting from an environment variable.
+env_flag <- function(name, default) {
+  identical(tolower(Sys.getenv(name, default)), "true")
+}
+
+run_stability_check  <- env_flag("RUN_STABILITY_CHECK", "true")
+run_live_translation <- env_flag("RUN_GOOGLE_TRANSLATE", "false")
+
+# TRUE only if RcppMeCab is installed and splits a test string into the
+# expected Japanese words (that is, it is using its Japanese dictionary).
+mecab_works <- function() {
+  if (!requireNamespace("RcppMeCab", quietly = TRUE)) return(FALSE)
+
+  test <- tryCatch(
+    RcppMeCab::pos("研究参加調査", join = FALSE),
+    error = function(error) NULL
+  )
+
+  !is.null(test) &&
+    all(c("研究", "参加", "調査") %in% unlist(test, use.names = FALSE))
+}
+
+saved_tokens_path <- file.path("data", "sample_tokens.rds")
+use_saved_tokens <- env_flag("USE_SAVED_TOKENS", "false") || !mecab_works()
+
+if (use_saved_tokens && !file.exists(saved_tokens_path)) {
+  stop(
+    "RcppMeCab is not available with its Japanese dictionary, and ",
+    saved_tokens_path, " was not found. ",
+    "Follow the RcppMeCab source-install step in README.md, then restart R."
+  )
+}
+
+tibble(
+  setting = c(
+    "Tokeniser",
+    "Stability check across held-out splits",
+    "Live machine translation"
+  ),
+  status = c(
+    if (use_saved_tokens) "saved tokens (data/sample_tokens.rds)" else "RcppMeCab (live)",
+    if (run_stability_check) "on" else "off",
+    if (run_live_translation) "on" else "off (saved translations)"
+  )
+)
+```
+
+# Load and validate the tutorial data
+
+This block reads the synthetic CSV, confirms the required column names and order, and checks that each demonstration DOI is unique. These checks make assumptions about the input explicit before any text processing begins.
+
+```{r load-data}
+input_path <- file.path("data", "sample_data.csv")
+
+if (!file.exists(input_path)) {
+  stop("Tutorial data not found: ", input_path)
+}
+
+expected_columns <- c(
+  "Title", "DOI", "Additional_Info", "Abstract",
+  "Authors", "Year", "Source_File"
+)
+
+records <- utils::read.csv(
+  input_path,
+  fileEncoding = "UTF-8",
+  check.names = FALSE
+)
+
+# Stop with an informative message if the file structure has changed.
+if (!identical(names(records), expected_columns)) {
+  stop(
+    "Input columns do not match the tutorial schema. Expected: ",
+    paste(expected_columns, collapse = ", ")
+  )
+}
+
+if (anyDuplicated(records$DOI)) {
+  stop("The input contains duplicate DOI values.")
+}
+
+stopifnot(nrow(records) == 105L)
+
+tibble(
+  check = c("Rows", "Columns", "Unique DOI values"),
+  result = c(
+    nrow(records),
+    ncol(records),
+    dplyr::n_distinct(records$DOI)
+  )
+)
+```
+
+# Select complete Japanese text
+
+This block identifies abstracts containing Japanese scripts and retains records with both a title and an abstract. In a real project, this checkpoint should also report exclusions and missing-data decisions. All tutorial records are complete Japanese examples.
+
+```{r select-japanese-text}
+analysis_records <- records |>
+  mutate(
+    Abstract_Lang = case_when(
+      is.na(Abstract) | str_trim(Abstract) == "" ~ NA_integer_,
+      str_detect(Abstract, "[\\p{Hiragana}\\p{Katakana}\\p{Han}]") ~ 1L,
+      TRUE ~ 2L
+    )
+  )
+
+japanese_records <- analysis_records |>
+  filter(
+    Abstract_Lang == 1L,
+    !is.na(Title),
+    str_trim(Title) != "",
+    !is.na(Abstract),
+    str_trim(Abstract) != ""
+  )
+
+tibble(
+  checkpoint = c(
+    "Synthetic input records",
+    "Complete Japanese title–abstract records"
+  ),
+  records = c(nrow(records), nrow(japanese_records))
+)
+```
+
+# Preprocess Japanese text
+
+This section combines each title and abstract, tokenizes the Japanese text, and creates a document-feature matrix. It then removes tokens that carry little meaning on their own, and finally verifies that document identities remain aligned when the matrix is converted for STM.
+
+Pre-processing involves choices. The table explains each one. The *Type* column shows how far a choice is tied to this tutorial: **Required** choices are needed for the pipeline to work; **Language-specific** choices are needed for Japanese and will probably differ for other languages; **Judgement call** choices have defensible alternatives; and **Carried over** choices were kept from the pipeline used on the real corpus and may have no effect on your data. The check after the code reports which carried-over choices actually affect this synthetic sample.
+
+| Choice | Type | Why | When to change it |
+|---|---|---|---|
+| Combine title and abstract into one text | Judgement call | Gives each document a compact, consistent summary of the article, as in the paper. | Use titles alone if abstracts are missing for many records, and report that decision. |
+| Replace the middle dot `・` with a space | Language-specific | The middle dot joins the parts of some compound terms; a space lets each part be tokenised separately. | Skip it if you want such compounds to stay as single units. |
+| Tokenise with MeCab | Required (Japanese) | Japanese has no spaces between words, so a morphological analyser must find the word boundaries. | Languages written with spaces can be split on spaces and punctuation and usually benefit from lemmatisation instead; languages such as Chinese need their own word segmenter. |
+| Remove Latin-only tokens | Judgement call | Removes English fragments and codes embedded in Japanese text, so the model focuses on the Japanese vocabulary. | Keep them if abbreviations are meaningful in your field (for example, intervention acronyms). |
+| Remove hiragana-only tokens of one to three characters | Language-specific | Particles and inflectional endings written in hiragana (such as は, を, and する) are short and uninformative, and the stopword list does not catch all of them. | Check what is removed when you adapt this rule; some meaningful words are short hiragana. |
+| Remove tokens that contain no letters | Required | Punctuation, digits, and symbols are not content words. | Keep numbers only if they carry meaning in your corpus. |
+| Remove Japanese stopwords (the `marimo` list) | Language-specific | Function words add noise to the topics. | Stopword lists are generic. Review the most frequent features and add corpus-specific feature if it carries no meaning. |
+| Remove the suffixes `的`, `性`, `者`, and `化` | Judgement call | MeCab splits these bound suffixes from compounds (for example, `参加者` becomes `参加` and `者`). Alone they carry little meaning, and removing them keeps the stems. | Keep them if the suffix meaning matters. Check your own corpus for other detached suffixes or prefixes. |
+| Drop documents with no tokens left, and check alignment | Required | The model cannot use empty documents, and document identifiers must stay matched to the original records. | Report how many documents were dropped. |
+
+```{r preprocess-japanese}
+japanese_documents <- japanese_records |>
+  mutate(
+    document_id = row_number(),
+    Combined = paste(Title, Abstract, sep = " ")
+  )
+
+# Replace the Japanese middle dot with a space before tokenisation.
+text_for_tokenisation <- gsub(
+  "・",
+  " ",
+  japanese_documents$Combined,
+  fixed = TRUE
+)
+
+# Tokenize the text: with RcppMeCab if it works, otherwise from the saved
+# tokens. The saved tokens are valid only for exactly this text, so stop if
+# the text has changed.
+if (use_saved_tokens) {
+  saved_tokens <- readRDS(saved_tokens_path)
+  stopifnot(identical(saved_tokens$text, text_for_tokenisation))
+  token_list <- saved_tokens$tokens
+} else {
+  token_list <- RcppMeCab::pos(text_for_tokenisation, join = FALSE)
+}
+
+# Retain a stable document identifier.
+tokens_japanese <- quanteda::as.tokens(token_list)
+quanteda::docnames(tokens_japanese) <- as.character(
+  japanese_documents$document_id
+)
+
+# Create the document-feature matrix used for filtering and modelling.
+dfm_full <- quanteda::dfm(tokens_japanese)
+
+# Remove Latin-only strings, short hiragana function words, non-letter
+# strings, Japanese stopwords, and suffix fragments that are unclear alone.
+dfm_japanese <- dfm_full |>
+  quanteda::dfm_remove("^[a-zA-Z'-]+$", valuetype = "regex") |>
+  quanteda::dfm_remove(
+    "^[ぁ-ん]+$",
+    valuetype = "regex",
+    # Limit this rule to hiragana-only tokens of one to three characters.
+    max_nchar = 3
+  ) |>
+  quanteda::dfm_remove("^[^\\p{L}]+$", valuetype = "regex") |>
+  quanteda::dfm_remove(
+    stopwords::stopwords("ja", source = "marimo")
+  ) |>
+  quanteda::dfm_remove(c("的", "性", "者", "化"))
+
+dfm_japanese <- cbind(
+  dfm_japanese,
+  dfm_full[, whitelist, drop = FALSE]
+)
+
+# Discard any document left with no tokens after filtering.
+dfm_japanese <- quanteda::dfm_subset(
+  dfm_japanese,
+  quanteda::ntoken(dfm_japanese) > 0
+)
+
+# Convert the matrix to STM input and verify that documents remain aligned.
+stm_input <- quanteda::convert(dfm_japanese, to = "stm")
+documents <- stm_input$documents
+vocab <- stm_input$vocab
+
+stopifnot(
+  identical(quanteda::docnames(dfm_japanese), names(documents)),
+  length(documents) > 0L,
+  length(vocab) > 0L
+)
+
+retained_ids <- as.integer(quanteda::docnames(dfm_japanese))
+japanese_documents <- japanese_documents |>
+  slice(match(retained_ids, document_id))
+
+stopifnot(nrow(japanese_documents) == length(documents))
+
+tibble(
+  retained_documents = length(documents),
+  retained_features = length(vocab),
+  minimum_tokens = min(quanteda::ntoken(dfm_japanese)),
+  median_tokens = median(quanteda::ntoken(dfm_japanese))
+)
+```
+
+## Inspect tokenisation and common features
+
+This quality check displays the tokens produced for the first document and the 30 most frequent retained features. 
+
+```{r inspect-tokenisation}
+first_document_tokens <- paste(
+  unname(token_list[[1]]),
+  collapse = " | "
+)
+
+first_document_tokens
+
+most_frequent_features <- quanteda::topfeatures(
+  dfm_japanese,
+  n = 30
+)
+
+tibble(
+  feature = names(most_frequent_features),
+  frequency = unname(most_frequent_features)
+)
+```
+
+**Interpretation pitfall.** The whole words `研究`, `参加`, and `練習` occur in every synthetic thematic family because they are part of the repeated text template. Their high frequency is therefore a property of the demonstration data, not a substantive finding. 
+
+# Examine the number of topics
+
+This step uses `searchK()` to fit a separate model for each candidate number of topics, K = 3 to K = 20 (18 models), and to record the diagnostics described in the glossary. The held-out seed fixes which words are hidden for the held-out test. We start with a single run, and then (optionally) check whether the pattern is stable across several held-out splits.
+
+```{r topic-number-minimal, fig.width=10, fig.height=8}
+candidate_k <- 3:20
+
+# searchK() fits one model per candidate K and records diagnostics for each.
+k_search_time <- system.time(
+  k_search <- stm::searchK(
+    documents = documents,
+    vocab = vocab,
+    K = candidate_k,
+    heldout.seed = 1,
+    verbose = FALSE
+  )
+)
+
+diagnostic_metrics <- c("exclus", "lbound", "residual", "semcoh")
+
+# Reshape the results into one row per metric and value of K.
+k_results <- k_search$results |>
+  tidyr::pivot_longer(
+    cols = -K,
+    names_to = "metric",
+    values_to = "value"
+  ) |>
+  filter(metric %in% diagnostic_metrics) |>
+  mutate(
+    value = purrr::map_dbl(value, 1),
+    K = purrr::map_dbl(K, 1)
+  )
+
+k_plot <- ggplot(k_results, aes(K, value, colour = metric)) +
+  geom_line() +
+  geom_point() +
+  facet_wrap(~metric, scales = "free", ncol = 2) +
+  scale_x_continuous(breaks = c(3, 5, 7, 10, 15, 20)) +
+  labs(x = "Number of topics (K)", y = NULL) +
+  ggpubr::theme_pubr() +
+  theme(legend.position = "none")
+
+dir.create("outputs", showWarnings = FALSE)
+ggsave(
+  file.path("outputs", "k_diagnostics_single_run.png"),
+  k_plot,
+  width = 10,
+  height = 8,
+  dpi = 300
+)
+
+cat(
+  "searchK for", length(candidate_k), "values of K took",
+  round(k_search_time[["elapsed"]]), "seconds on this machine.\n"
+)
+
+k_plot
+```
+
+In this synthetic example, the lower bound improves sharply through K = 7 and then largely plateaus, while residual dispersion falls steeply and reaches its lowest region at approximately the same point. Exclusivity continues to increase with larger K, illustrating why that diagnostic should not be used alone. The known data-generating design provides an additional teaching check: the 105 records were created as 15 balanced variations of each of seven thematic templates. K = 7 is therefore used to see whether the model recovers that deliberately planted structure. 
+
+## Optional: check stability across held-out splits
+
+The held-out test depends on which words happen to be hidden, so the diagnostics can differ slightly from one split to the next. This optional check repeats the search for ten held-out seeds and plots the mean with a band of one standard deviation. Seed 1 was already run above and is reused, so this adds 162 model fits (180 in total). Set `RUN_STABILITY_CHECK` to `false` to skip it. The code is folded by default; use the *Code* button to show it.
+
+```{r topic-number-stability, eval=run_stability_check, class.source="fold-hide", fig.width=10, fig.height=8}
+heldout_seeds <- 1:10
+
+stability_time <- system.time({
+  search_results <- purrr::map(heldout_seeds, function(seed) {
+    # Seed 1 was already run above, so reuse it instead of refitting.
+    if (seed == 1L) return(k_search)
+
+    tryCatch(
+      stm::searchK(
+        documents = documents,
+        vocab = vocab,
+        K = candidate_k,
+        heldout.seed = seed,
+        verbose = FALSE
+      ),
+      error = function(error) {
+        message(
+          "searchK failed for heldout.seed = ", seed,
+          ": ", conditionMessage(error)
+        )
+        NULL
+      }
+    )
+  })
+})
+
+successful_seeds <- heldout_seeds[
+  !purrr::map_lgl(search_results, is.null)
+]
+failed_seeds <- setdiff(heldout_seeds, successful_seeds)
+stopifnot(length(successful_seeds) >= 2L)
+
+if (length(failed_seeds)) {
+  warning(
+    "The following held-out seeds failed and were omitted: ",
+    paste(failed_seeds, collapse = ", ")
+  )
+}
+
+diagnostic_runs <- purrr::map2_dfr(
+  search_results,
+  heldout_seeds,
+  function(result, seed) {
+    if (is.null(result)) return(NULL)
+
+    result$results |>
+      tidyr::pivot_longer(
+        cols = -K,
+        names_to = "metric",
+        values_to = "value"
+      ) |>
+      filter(metric %in% diagnostic_metrics) |>
+      mutate(
+        value = purrr::map_dbl(value, 1),
+        K = purrr::map_dbl(K, 1),
+        seed = seed
+      )
+  }
+)
+
+diagnostic_summary <- diagnostic_runs |>
+  group_by(metric, K) |>
+  summarise(
+    mean_value = mean(value),
+    sd_value = sd(value),
+    .groups = "drop"
+  )
+
+diagnostic_colours <- c(
+  exclus = "#F8766D",
+  lbound = "#7CAE00",
+  residual = "#00BFC4",
+  semcoh = "#C77CFF"
+)
+
+diagnostic_plot <- diagnostic_summary |>
+  mutate(metric = factor(metric, levels = names(diagnostic_colours))) |>
+  ggplot(aes(K, mean_value, colour = metric, fill = metric)) +
+  geom_ribbon(
+    aes(
+      ymin = mean_value - sd_value,
+      ymax = mean_value + sd_value
+    ),
+    alpha = 0.2,
+    colour = NA
+  ) +
+  geom_line(linewidth = 0.7) +
+  geom_point(size = 1.8) +
+  facet_wrap(~metric, scales = "free", ncol = 2) +
+  scale_colour_manual(values = diagnostic_colours) +
+  scale_fill_manual(values = diagnostic_colours) +
+  scale_x_continuous(breaks = c(3, 5, 7, 10, 15, 20)) +
+  labs(x = "Number of topics (K)", y = NULL) +
+  ggpubr::theme_pubr() +
+  theme(legend.position = "none")
+
+ggsave(
+  file.path("outputs", "k_diagnostics.png"),
+  diagnostic_plot,
+  width = 10,
+  height = 8,
+  dpi = 300
+)
+
+cat(
+  "The ten-split search (9 new searches plus the run above) took",
+  round(stability_time[["elapsed"]]), "seconds on this machine.\n"
+)
+
+diagnostic_plot
+```
+
+# Fit the selected model
+
+This block fits a seven-topic STM. The option `init.type = "Spectral"` starts the model from a deterministic, data-driven initialisation, so refitting with the same data, code, and package versions should give the same result whatever the seed. We still set and report a seed as a safeguard: random initialisations (such as `"LDA"` or `"Random"`) do depend on it, so the fit would remain reproducible if the initialisation were ever changed.
+
+```{r fit-model}
+selected_k <- 7L
+
+# Spectral initialisation is deterministic, so this seed should not change
+# the result. It is set and reported as a safeguard in case the
+# initialisation is changed to a random one.
+final_model_seed <- 20260101L
+set.seed(final_model_seed)
+
+final_model <- stm::stm(
+  documents = documents,
+  vocab = vocab,
+  K = selected_k,
+  init.type = "Spectral",
+  verbose = FALSE
+)
+
+stopifnot(ncol(final_model$theta) == selected_k)
+```
+
+# Summarize and interpret topics
+
+This block extracts three complementary aids to interpretation. Frequent words have high probability within a topic; FREX words balance frequency with exclusivity; and exemplar titles are the two documents most strongly associated with each topic. Prevalence is the mean soft topic membership across documents, expressed as a percentage.
+
+```{r summarize-topics}
+topic_labels <- stm::labelTopics(final_model, n = 7)
+topic_prevalence <- colMeans(final_model$theta) * 100
+
+topic_thoughts <- stm::findThoughts(
+  final_model,
+  texts = japanese_documents$Title,
+  n = 2
+)
+
+topic_summary <- tibble(
+  Model_Topic = topic_labels$topicnums,
+  Frequent_Words_JA = apply(
+    topic_labels$prob,
+    1,
+    paste,
+    collapse = ", "
+  ),
+  Exclusive_Words_JA = apply(
+    topic_labels$frex,
+    1,
+    paste,
+    collapse = ", "
+  ),
+  Exemplars_JA = vapply(
+    topic_thoughts$docs,
+    paste,
+    collapse = "\n\n",
+    FUN.VALUE = character(1)
+  ),
+  Prevalence = topic_prevalence
+) |>
+  arrange(desc(Prevalence)) |>
+  mutate(Topic = row_number(), .before = 1)
+
+topic_summary |>
+  select(
+    Topic,
+    Frequent_Words_JA,
+    Exclusive_Words_JA,
+    Exemplars_JA,
+    Prevalence
+  )
+```
+
+## Add English translations
+
+This optional step makes Japanese topic summaries accessible to readers who do not read Japanese. The tutorial uses the supplied saved translations by default so that rendering does not depend on an external service. Setting the environment variable `RUN_GOOGLE_TRANSLATE=true` reruns the machine-translation calls from R; if the service is unavailable, the code returns to the saved translations.
+
+
+```{r add-translations}
+translate_google <- function(text) {
+  translated <- polyglotr::google_translate(
+    text,
+    source_language = "ja",
+    target_language = "en"
+  )
+
+  unavailable <- is.null(translated) ||
+    !length(translated) ||
+    anyNA(translated) ||
+    any(grepl("Google Translate is unavailable", translated, fixed = TRUE))
+
+  if (unavailable) {
+    stop("Google Translate did not return a usable translation.")
+  }
+
+  translated
+}
+
+google_translation <- if (run_live_translation) {
+  tryCatch(
+    topic_summary |>
+      transmute(
+        Frequent_Words_JA,
+        Exclusive_Words_JA,
+        Exemplars_JA,
+        Frequent_Words_EN = translate_google(Frequent_Words_JA),
+        Exclusive_Words_EN = translate_google(Exclusive_Words_JA),
+        Exemplars_EN = vapply(
+          strsplit(Exemplars_JA, "\n\n", fixed = TRUE),
+          function(titles) {
+            paste(translate_google(titles), collapse = "\n\n")
+          },
+          FUN.VALUE = character(1)
+        )
+      ),
+    error = function(error) {
+      message("Live translation unavailable: ", conditionMessage(error))
+      NULL
+    }
+  )
+} else {
+  NULL
+}
+
+if (!is.null(google_translation)) {
+  translations <- google_translation
+  translation_source <- "live Google Translate call"
+} else {
+  translations <- read.csv(
+    file.path("data", "sample_translations.csv"),
+    fileEncoding = "UTF-8",
+    check.names = FALSE
+  )
+  translation_source <- "saved tutorial translations"
+}
+
+translation_keys <- c(
+  "Frequent_Words_JA",
+  "Exclusive_Words_JA",
+  "Exemplars_JA"
+)
+
+stopifnot(
+  all(translation_keys %in% names(translations)),
+  !anyDuplicated(translations[translation_keys])
+)
+
+topic_count_before_join <- nrow(topic_summary)
+
+topic_summary <- topic_summary |>
+  left_join(translations, by = translation_keys)
+
+stopifnot(
+  nrow(topic_summary) == topic_count_before_join,
+  !anyNA(topic_summary$Frequent_Words_EN),
+  !anyNA(topic_summary$Exclusive_Words_EN),
+  !anyNA(topic_summary$Exemplars_EN)
+)
+```
+
+## Create the annotated output table
+
+This block combines the Japanese and English interpretation aids into one reader-facing table. Topics are ordered by prevalence for presentation while `Model_Topic` preserves the topic number assigned by STM. The table is saved in `outputs/topic_summary.html`.
+
+```{r create-topic-table}
+topic_table <- topic_summary |>
+  mutate(
+    Exemplars_JA = gsub("\n+", "<br>", Exemplars_JA),
+    Exemplars_EN = gsub("\n+", "<br>", Exemplars_EN)
+  ) |>
+  select(
+    Topic,
+    Frequent_Words_JA,
+    Frequent_Words_EN,
+    Exclusive_Words_JA,
+    Exclusive_Words_EN,
+    Exemplars_JA,
+    Exemplars_EN,
+    Prevalence
+  ) |>
+  gt::gt() |>
+  gt::fmt_markdown(columns = c(Exemplars_JA, Exemplars_EN)) |>
+  gt::cols_label(
+    Topic = "Topic",
+    Frequent_Words_JA = "Frequent words (Japanese)",
+    Frequent_Words_EN = "Frequent words (English)",
+    Exclusive_Words_JA = "Exclusive words (Japanese)",
+    Exclusive_Words_EN = "Exclusive words (English)",
+    Exemplars_JA = "Exemplars (Japanese)",
+    Exemplars_EN = "Exemplars (English)",
+    Prevalence = "Prevalence (%)"
+  ) |>
+  gt::fmt_number(columns = Prevalence, decimals = 1) |>
+  gt::tab_source_note(
+    paste0(
+      "Frequent words are highest-probability terms; exclusive words are ",
+      "FREX terms. Topics are ordered by prevalence. Translation source: ",
+      translation_source, "."
+    )
+  )
+
+gt::gtsave(
+  topic_table,
+  file.path("outputs", "topic_summary.html")
+)
+
+topic_table
+```
+
+# Session information
+
+This final block records the R version, operating system, and attached package versions used to render the tutorial.
+
+```{r session-information}
+sessionInfo()
+
+# RcppMeCab and polyglotr are used without being attached, so sessionInfo()
+# does not list them as attached packages. Report their versions separately.
+unattached_packages <- c("RcppMeCab", "polyglotr")
+
+tibble(
+  package = unattached_packages,
+  version = vapply(
+    unattached_packages,
+    function(p) {
+      if (requireNamespace(p, quietly = TRUE)) {
+        as.character(utils::packageVersion(p))
+      } else {
+        "not installed"
+      }
+    },
+    character(1)
+  )
+)
+```
