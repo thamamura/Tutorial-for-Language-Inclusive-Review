@@ -11,3 +11,7 @@ outputs/generated/
 *.html
 !topic_modelling_tutorial.html
 !outputs/*.html
+
+.build/
+!index.html
+!includes/*.html

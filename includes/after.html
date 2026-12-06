@@ -1,0 +1,40 @@
+</main>
+<script>
+document.addEventListener('DOMContentLoaded',()=>{
+ const main=document.querySelector('.main-container');
+ if(!main)return;
+ const intro=document.querySelector('#purpose-intro');
+ const purpose=main.querySelector('#purpose');
+ if(intro&&purpose){const materials=intro.querySelector('.intro-materials');purpose.querySelectorAll(':scope > p').forEach(p=>intro.insertBefore(p,materials));purpose.remove()}
+ const purposeLink=main.querySelector('#toc-purpose');
+ if(purposeLink)purposeLink.closest('li').remove();
+ const toc=main.querySelector('#TOC');
+ // Presentation-only numbering: the unchanged Rmd keeps its original headings.
+ const setNumber=(section,value)=>{
+   const heading=section.querySelector(':scope > h1,:scope > h2');
+   const number=heading&&heading.querySelector('.header-section-number');
+   if(number)number.textContent=value;
+   const link=toc&&toc.querySelector('a[href="#'+section.id+'"]');
+   const tocNumber=link&&link.querySelector('.toc-section-number');
+   if(tocNumber)tocNumber.textContent=value;
+ };
+ main.querySelectorAll('.section.level1').forEach((section,i)=>{
+   setNumber(section,String(i+1));
+   section.querySelectorAll('.section.level2').forEach((sub,j)=>setNumber(sub,(i+1)+'.'+(j+1)));
+ });
+ const layout=document.createElement('div');layout.className='tutorial-layout';
+ const article=document.createElement('article');article.className='tutorial-content';
+ Array.from(main.children).filter(e=>e.id!=='header'&&e!==toc&&!e.classList.contains('title')).forEach(e=>article.append(e));
+ if(toc){const label=document.createElement('p');label.className='toc-label';label.textContent='Contents';toc.prepend(label);layout.append(toc)}
+ layout.append(article);main.append(layout);
+ article.querySelectorAll('pre.r,pre.sourceCode').forEach(pre=>{
+   const wrap=document.createElement('details');wrap.className='code-panel';wrap.open=true;
+   const summary=document.createElement('summary');summary.textContent='R code';
+   const button=document.createElement('button');button.type='button';button.className='copy';button.textContent='Copy code';
+   button.addEventListener('click',async e=>{e.preventDefault();e.stopPropagation();try{await navigator.clipboard.writeText(pre.textContent);button.textContent='Copied';setTimeout(()=>button.textContent='Copy code',1500)}catch{button.textContent='Select code to copy'}});
+   summary.append(button);pre.before(wrap);wrap.append(summary,pre);
+ });
+ article.querySelectorAll('table').forEach(table=>{const wrap=document.createElement('div');wrap.className='table-scroll';table.before(wrap);wrap.append(table)});
+ if(toc){const links=Array.from(toc.querySelectorAll('a'));const observer=new IntersectionObserver(entries=>entries.forEach(e=>{if(e.isIntersecting)links.forEach(a=>a.classList.toggle('active',a.hash==='#'+e.target.id))}),{rootMargin:'-5% 0px -70% 0px'});document.querySelectorAll('.section.level1').forEach(s=>observer.observe(s))}
+});
+</script>

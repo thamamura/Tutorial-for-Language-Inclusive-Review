@@ -2,6 +2,8 @@ This folder contains the tutorial materials accompanying *Mapping Psychological 
 
 **Just want to read the tutorial?** Open `topic_modelling_tutorial.html` in a web browser. No R is needed.
 
+The website is a styled, read-only presentation of this tutorial. This GitHub folder contains the R Markdown source, sample data and supporting files for running it locally. To rebuild the website version, run `source("render.R")` and then `render_tutorial()`; its presentation files are `render.R`, `styles/` and `includes/`.
+
 ## How to run the tutorial
 
 **You need:** R 4.6.1 (the version used to record the package versions). MeCab is optional: if the Japanese tokeniser is not installed, the tutorial uses the saved tokens in `data/`. Rendering also requires Pandoc.
