@@ -1,5 +1,5 @@
 ---
-title: "Reproducible Topic-Modelling Tutorial with Japanese Text"
+title: "Tutorial"
 output:
   html_document:
     toc: true
@@ -10,9 +10,7 @@ output:
 
 # Purpose
 
-This tutorial provides the documentation, sample data, executable R code, and annotated outputs needed to follow the topic-modelling workflow described in the paper.
-
-The paper used titles and abstracts retrieved from J-STAGE. Those records are not redistributed because permission to republish the extracted text has not been established. This tutorial instead supplies a fully synthetic dataset with the same seven-column structure as the original data and recurring Japanese themes that allow every stage of the workflow to run. Its records, diagnostics, topics, and prevalence estimates are illustrations—not a replication of the paper.
+This tutorial accompanies *Mapping Psychological Knowledge Beyond English: Methodological Innovation for Literature Review* and provides the documentation, sample data, executable R code, and annotated outputs needed to follow the topic-modelling workflow described in the paper. The tutorial focuses on Japanese text. 
 
 # Roadmap
 
@@ -25,37 +23,18 @@ The tutorial implements Step 2 of the three-step approach in the paper (computat
 | 3. Choose the number of topics (K) | Fit models with different values of K and compare diagnostics | Examine the number of topics |
 | 4. Fit the model | Fit a structural topic model (STM) with the chosen K | Fit the selected model |
 | 5. Extract the model outputs | Frequent words, exclusive (FREX) words, exemplar documents, and prevalence for each topic | Summarize and interpret topics |
-| 6. Interpret and translate | The researcher reads the outputs and labels the topics; only these compact outputs, not the full corpus, need translating | Add English translations; Create the annotated output table |
+| 6. Interpret and translate | The researcher reads the outputs and labels the topics; only these compact outputs, not the full corpus, need translating | Summarize and interpret topics |
 
-The code produces the evidence on which topic labels are based (word lists, exemplar documents, and prevalence). The labels themselves are written by the researcher.
-
-# Before you run the code
-
-To read the tutorial, no setup is needed. To run it, you need R 4.6.1 (the version used to record the package versions in `renv.lock`) and the files in this folder. `README.md` gives step-by-step instructions, the optional settings, and troubleshooting. In brief:
-
-1. Open `Japanese_tutorial.Rproj` in RStudio, or set this folder as the working directory in R.
-2. Run `renv::restore()` once to install the recorded package versions.
-3. Knit the file, or run `rmarkdown::render("topic_modelling_tutorial.Rmd")` from the R console.
-
-If RcppMeCab (the Japanese tokeniser) is not available, the tutorial automatically uses the saved tokens in `data/sample_tokens.rds`, so every later step still runs.
 
 # About the data
 
-## How the synthetic dataset was created
+The paper used titles and abstracts retrieved from J-STAGE. Those records are not redistributed because right to republish the extracted text has not been established. This tutorial instead supplies a fully synthetic dataset with the same structure as the original data that allow every stage of the workflow to run. 
 
-The synthetic CSV contains 105 entirely fictional records: 15 examples in each of seven thematic families—breathing and attention, school and learning, work and rest, sleep and daily life, practitioner wellbeing, exercise and concentration, and digital practice. These themes were chosen to give the tutorial several recognizable but distinct patterns of Japanese words. They do not reproduce the topics or their relative prevalence in the protected J-STAGE corpus.
-
-Each record was populated from a Japanese-language template. For each thematic family, the template supplied a setting, a practice, and an outcome—for example, a community course, attention to breathing, and sustained attention. The code then systematically varied fictional details such as participant numbers, programme duration, publication year, volume and issue, author names, and DOI-shaped identifiers. Fifteen variations of each template produced the 105 rows. No title, abstract, author, or DOI was copied, translated, or paraphrased from an actual article.
-
-The seven families are deliberately balanced and use recurring family-specific vocabulary. The model is not given the family labels, but that vocabulary creates a known seven-part structure that it can attempt to recover. K = 7 is therefore used later as the tutorial model because it corresponds to how these demonstration data were generated and is broadly consistent with the diagnostic pattern. 
-
-## Accessing comparable source data
-
-The paper's corpus originated from separate Japanese-language J-STAGE advanced searches of article titles and abstracts for `マインドフル` on 15 May 2025. To construct a contemporary corpus, repeat both searches, record the retrieval date, assemble the seven fields used below, deduplicate by DOI, and document language and completeness decisions. Because J-STAGE is a live database, a later search is not expected to reproduce the paper's numerical results exactly.
+The synthetic dataset contains 105 entirely fictional records across seven areas—breathing and attention, school and learning, work and rest, sleep and daily life, practitioner wellbeing, exercise and concentration, and digital practice. Each record was populated from a Japanese-language template, consisting of a fictional Japanese title and abstract with a shared wording pattern. For each thematic family, the template supplied a setting, a practice, and an outcome. The code then systematically varied fictional details.
 
 # Setup and environment check
 
-This block loads the packages, reads the optional settings described in `README.md`, and checks whether RcppMeCab is installed and using its Japanese dictionary (by tokenising `研究参加調査` into `研究`, `参加`, and `調査`). If it is not, the tutorial switches to the saved tokens in `data/`, so the later steps are unchanged. The status table at the end of the block shows which route is active. RcppMeCab and polyglotr are not attached with `library()`; they are called with `package::function()` only when needed.
+This block loads the packages, reads the optional settings described in `README.md`, and checks whether RcppMeCab is installed and using its Japanese dictionary. If it is not, the tutorial switches to the saved tokens in `data/`, so the later steps are unchanged. The status table at the end of the block shows which route is active.  
 
 ```{r setup, message=FALSE, warning=FALSE}
 knitr::opts_chunk$set(
@@ -126,7 +105,7 @@ tibble(
 
 # Load and validate the tutorial data
 
-This block reads the synthetic CSV, confirms the required column names and order, and checks that each demonstration DOI is unique. These checks make assumptions about the input explicit before any text processing begins.
+This block reads the synthetic CSV, confirms the required column names and order. These checks make assumptions about the input explicit before any text processing begins. The block also displays one randomly selected record as a sample.
 
 ```{r load-data}
 input_path <- file.path("data", "sample_data.csv")
@@ -168,11 +147,13 @@ tibble(
     dplyr::n_distinct(records$DOI)
   )
 )
+
+knitr::kable(dplyr::slice_sample(records, n = 1))
 ```
 
 # Select complete Japanese text
 
-This block identifies abstracts containing Japanese scripts and retains records with both a title and an abstract. In a real project, this checkpoint should also report exclusions and missing-data decisions. All tutorial records are complete Japanese examples.
+This block identifies abstracts containing Japanese scripts and retains records with both a title and an abstract. In a real project, this checkpoint should also report exclusions and missing-data decisions. 
 
 ```{r select-japanese-text}
 analysis_records <- records |>
@@ -204,20 +185,18 @@ tibble(
 
 # Preprocess Japanese text
 
-This section combines each title and abstract, tokenizes the Japanese text, and creates a document-feature matrix. It then removes tokens that carry little meaning on their own, and finally verifies that document identities remain aligned when the matrix is converted for STM.
+This section combines each title and abstract, tokenizes the Japanese text, and builds a document-feature matrix. It then removes tokens that carry little meaning on their own, and finally checks that document identities remain aligned when the matrix is converted for STM. Pre-processing involves language- and context- specific choices, and the table below explains each briefly. See the paper for a fuller discussion.
 
-Pre-processing involves choices. The table explains each one. The *Type* column describes nature of choice: **Required** choices are needed for the pipeline to work; **Language-specific** choices are needed for Japanese and will probably differ for other languages; and **Judgement call** choices have defensible alternatives.
-
-| Choice | Type | Why | When to change it |
-|---|---|---|---|
-| Replace the middle dot `・` with a space | Language-specific | The middle dot joins the parts of some compound terms; a space lets each part be tokenised separately. | Skip it if you want such compounds to stay as single units. |
-| Tokenise with MeCab | Required (Japanese) | Japanese has no spaces between words, so a morphological analyser must find the word boundaries. | Languages written with spaces can be split on spaces and punctuation and usually benefit from lemmatisation instead. |
-| Remove Latin-only tokens | Judgement call | Removes English fragments and codes embedded in Japanese text, so the model focuses on the Japanese vocabulary. | Keep them if abbreviations are meaningful in your field (for example, intervention acronyms). |
-| Remove hiragana-only tokens of one to three characters | Language-specific | Particles and inflectional endings written in hiragana (such as は, を, and する) are short and uninformative, and the stopword list does not catch all of them. | Check what is removed when you adapt this rule; some meaningful words are short hiragana. |
-| Remove tokens that contain no letters | Required | Punctuation, digits, and symbols are not content words. | Keep numbers only if they carry meaning in your corpus. |
-| Remove Japanese stopwords (the `marimo` list) | Language-specific | Function words add noise to the topics. | Stopword lists are generic. Review the most frequent features and add corpus-specific feature if it carries no meaning. |
-| Remove the suffixes `的`, `性`, `者`, and `化` | Judgement call | MeCab splits these bound suffixes from compounds (for example, `参加者` becomes `参加` and `者`). Alone they carry little meaning, and removing them keeps the stems. | Keep them if the suffix meaning matters. Check your own corpus for other detached suffixes or prefixes. |
-| Drop documents with no tokens left, and check alignment | Required | The model cannot use empty documents, and document identifiers must stay matched to the original records. | Report how many documents were dropped. |
+| Choice | Why | When to change it |
+|---|---|---|
+| Replace the middle dot `・` with a space | The middle dot joins the parts of some compound terms; a space lets each part be tokenised separately. | Skip it if you want such compounds to stay as single units. |
+| Tokenise with MeCab | Japanese has no spaces between words, so a morphological analyser must find the word boundaries. | Languages written with spaces can be split on spaces. |
+| Remove Latin-only tokens | Removes English fragments embedded in Japanese text, so the model focuses on the Japanese vocabulary. | Keep them if abbreviations are meaningful in your field (for example, intervention acronyms). |
+| Remove hiragana-only tokens of one to three characters | Particles and inflectional endings written in hiragana (such as は, を, and する) are short and uninformative, and the stopword list does not catch all of them. | Check what is removed when you adapt this rule; some meaningful words are short hiragana. |
+| Remove tokens that contain no letters | Punctuation, digits, and symbols are not content words. | Keep if they carry meaning in your corpus. |
+| Remove Japanese stopwords (the `marimo` list) | Function words add noise to the topics. | Stopword lists are generic. Review the most frequent features and add corpus-specific feature. |
+| Remove the suffixes `的`, `性`, `者`, and `化` | MeCab splits these bound suffixes from compounds. Alone they carry little meaning. | Keep them if the suffix meaning matters. Check your own corpus for other detached suffixes or prefixes. |
+| Drop documents with no tokens left, and check alignment | The model cannot use empty documents, and document identifiers must stay matched to the original records. | Report how many documents were dropped. |
 
 ```{r preprocess-japanese}
 japanese_documents <- japanese_records |>
@@ -323,8 +302,6 @@ tibble(
   frequency = unname(most_frequent_features)
 )
 ```
-
-**Note.** The whole words `研究`, `参加`, and `練習` occur in every synthetic thematic family because they are part of the repeated text template. Their high frequency is therefore a property of the demonstration data, not a substantive finding. 
 
 # Examine the number of topics
 
@@ -664,7 +641,7 @@ stopifnot(
 )
 ```
 
-## Create the annotated output table
+## Create the output table
 
 This block combines the Japanese and English interpretation aids into one reader-facing table. Topics are ordered by prevalence for presentation while `Model_Topic` preserves the topic number assigned by STM. The table is saved in `outputs/topic_summary.html`.
 
