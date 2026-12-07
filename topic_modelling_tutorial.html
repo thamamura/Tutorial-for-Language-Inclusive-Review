@@ -164,7 +164,50 @@ html{scroll-padding-top:30px}body{padding:0}.main-container{max-width:1280px!imp
 
 
 
-</head>
+<style id="slate-blue-theme">
+:root{--ink:#293444;--teal:#365b83;--mint:#dbe6f2;--paper:#fff;--line:#dde3ec}
+body{background:#fff;color:#293444;font:17px/1.78 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+a{color:#365b83}a:hover{color:#203c60}
+.main-container,.website-shell{max-width:1160px!important;padding:0 40px}
+.opening{padding-top:64px;padding-bottom:18px}
+.intro-box{background:transparent;border:0;border-bottom:1px solid #dde3ec;border-radius:0;box-shadow:none;padding:0 0 36px;max-width:790px}
+.intro-box h1{font:650 46px/1.17 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;letter-spacing:-1.2px;color:#253e60}
+.intro-box p{font-size:18px;line-height:1.8;color:#435269}
+.intro-materials{border-color:#e2e7ef;padding-top:20px;margin-top:24px;gap:22px}
+.intro-materials p{font-size:15px;color:#607087}
+.button.secondary{background:#edf2f8;border-color:#d3deed;color:#365b83;border-radius:4px;font-weight:600}
+.tutorial-layout{grid-template-columns:minmax(0,790px) 210px;gap:60px;margin-top:30px}
+#TOC{grid-column:2;grid-row:1;top:32px;font-size:13px;line-height:1.5;border-left:1px solid #e2e7ef;padding-left:12px}
+.tutorial-content{grid-column:1;grid-row:1}
+#TOC .toc-label{font-weight:600;letter-spacing:0;text-transform:none;color:#253e60;font-size:14px;margin-left:10px}
+#TOC li a{color:#667286;padding:6px 10px}
+#TOC li a.active{background:#eef3f9;border-color:#55759b;color:#294d77}
+.tutorial-content h1{font:650 30px/1.3 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#253e60;letter-spacing:-.5px;margin:0 0 22px}
+.tutorial-content h2{font:600 23px/1.35 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#253e60;margin:34px 0 18px}
+.tutorial-content h3{font:600 19px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#253e60}
+.header-section-number{color:#7388a3}
+.tutorial-content>.section{border:0;padding-bottom:14px;margin-bottom:42px}
+p{margin-bottom:21px}
+code{background:#edf1f6;color:#365071}
+.code-panel{background:#f3f5f9;color:#293444;border:1px solid #dce3ed;border-radius:5px;margin:25px 0}
+.code-panel summary{background:#eaf0f7;color:#425d7e;border-bottom:1px solid #dce3ed;font-size:12px;padding:8px 16px}
+.code-panel pre,.code-panel pre.r,.code-panel pre.sourceCode{background:#f3f5f9;color:#293444;padding:18px;line-height:1.7}
+.code-panel pre code{color:#293444!important;font-size:13px!important}
+.code-panel pre code span.fu,.code-panel pre code span.kw,.code-panel pre code span.cf{color:#345c8c!important}
+.code-panel pre code span.st,.code-panel pre code span.ch,.code-panel pre code span.ss{color:#805369!important}
+.code-panel pre code span.co,.code-panel pre code span.do{color:#6c7788!important}
+.code-panel pre code span.dv,.code-panel pre code span.fl,.code-panel pre code span.cn{color:#875a32!important}
+.code-panel pre code span.op,.code-panel pre code span.ot,.code-panel pre code span.va{color:#293444!important}
+.copy{background:#fff;color:#425d7e;border-color:#cad6e5;font-size:11px;padding:3px 8px;border-radius:3px}
+.tutorial-content pre:not(.r):not(.sourceCode){border-color:#dde3ec;border-left-color:#8b9fb8;color:#435269;border-radius:3px}
+.table-scroll{border-color:#dce3ed;border-radius:4px}th{background:#eef2f8;color:#2e496b}td{border-color:#dde3ec}
+.note,.learning-outcomes{background:#f0f4fa;border-left:3px solid #6c86a8;color:#344b67;border-radius:3px}
+a:focus-visible,button:focus-visible,summary:focus-visible{outline-color:#6288b8}
+@media(min-width:1450px){.website-shell{max-width:1160px}}
+@media(max-width:1000px){.tutorial-layout{grid-template-columns:minmax(0,1fr) 180px;gap:32px}}
+@media(max-width:850px){.main-container,.website-shell{padding:0 24px}.opening{padding-top:36px}.intro-box{padding:0 0 26px}.intro-box h1{font-size:36px}.intro-box p{font-size:17px}.tutorial-layout{display:flex;flex-direction:column;gap:12px}#TOC{position:static;max-height:220px;width:100%;border-left:0;border-bottom:1px solid #dde3ec;padding:0 0 18px}.tutorial-content{width:100%}.tutorial-content h1{font-size:27px}}
+@media print{#TOC{display:none}.tutorial-layout{display:block}}
+</style></head>
 
 <body>
 
